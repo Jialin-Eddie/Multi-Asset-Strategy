@@ -1,71 +1,57 @@
-# Multi-Asset Strategy
+# Multi-asset trend research
 
-Quant research project to build and monitor a cost-aware, walk-forward trend-following allocation across a five-ETF universe (SPY, TLT, GLD, DBC, VNQ). It delivers a reproducible data pipeline, signal library, backtester, and a Flask dashboard.
+A five-ETF research pipeline for equities (SPY), Treasuries (TLT), gold (GLD), commodities (DBC) and real estate (VNQ). The first question is whether each signal could have been built from prices available on its decision date.
 
-## Why (Purpose)
-- Capture persistent cross-asset trends with disciplined risk and turnover control.
-- Enforce walk-forward validation (train/val/test) to avoid overfitting and data snooping.
-- Quantify transaction-cost and liquidity drag up front, not as an afterthought.
-- Provide transparent, shareable results via a lightweight web dashboard.
+## Can a future quote rewrite yesterday’s price?
 
-## How (Approach)
-- **Data pipeline**: Yahoo Finance download → cleaning (FF/BF fill, drop sparse days) → quality checks (inception dates, missingness, anomaly detection). Default start date 2006-02-03 to respect DBC inception.
-- **Signals/backtests**: Trend filters (SMA/EMA/momentum) feed a backtester that shifts signals to avoid lookahead, supports monthly/weekly/daily rebalance, equal-weight sizing, and per-trade costs (default 5 bps).
-- **Research protocol**: Walk-forward split (Train 2006–2015, Validate 2016–2019, Test 2020–2024), mandatory cost scenarios (5/12/25 bps), and failure criteria (e.g., OOS Sharpe < 0.5, Max DD > 25%, monthly turnover > 100%). Experiments live in `src/diagnostics/` (carry efficacy, transaction costs, covariance stability, volatility forecasting, momentum crash, etc.).
-- **Dashboard**: Flask app renders strategy performance, regimes, variants, and research artifacts for review.
+**20 synthetic shocks changed 90 earlier price cells under the old loader and zero after the fix.** A one-day lag on a trading signal cannot undo an earlier leak in its inputs.
 
-## What (Components)
-- `config/` — universe, dates, trend/risk params, constraints.
-- `data/` — raw/processed/signals (gitkeeps included).
-- `src/data/` — downloader, loader, validator.
-- `src/signals/` — trend/momentum filters.
-- `src/backtest/` — backtest engine, costs/execution helpers.
-- `src/portfolio/` — (planned) risk budgeting, vol targeting, constraints.
-- `src/diagnostics/` — experiment scripts.
-- `app/` — Flask dashboard routes, templates, services.
-- `outputs/` — generated analytics/optimizations (optional, gitignored if large).
+| First quote arrives after | Trials | Earlier cells changed with backward fill | Forward fill only |
+| --- | ---: | ---: | ---: |
+| 1 session | 5 | 5 | 0 |
+| 2 sessions | 5 | 10 | 0 |
+| 5 sessions | 5 | 25 | 0 |
+| 10 sessions | 5 | 50 | 0 |
 
-## Quick Start
-- Env: `conda env create -f environment.yml && conda activate multi_as_env` (or `pip install -r requirements.txt`).
-- Configure: edit `config/universe.yaml` (universe, start/end dates, trend lookback, target vol, constraints).
-- Data:
-  - `python src/data/downloader.py`
-  - `python src/data/loader.py`
-  - (optional) `python src/data/validator.py`
-- Research: use notebooks in `notebooks/` or experiments in `src/diagnostics/`.
-- Dashboard: `python run.py` → http://127.0.0.1:5000
+Each trial masks the start of one series in a 12-row synthetic panel. Its first observed quote moves from 100 to 125. We count cells that change strictly before that observation. The [previous loader](https://github.com/Jialin-Eddie/Multi-Asset-Strategy/blob/b425be98235b0647dbfe617e072fceebda46bd90/src/data/loader.py) copied the shock backward into every leading gap. The [current loader](src/data/loader.py) leaves those cells missing.
 
-## Configuration (`config/universe.yaml`)
-- `universe`: tickers (default SPY, TLT, GLD, DBC, VNQ).
-- `data.start_date` / `data.end_date`: date range (start defaults to 2006-02-03).
-- `trend.lookback_days`: momentum window (e.g., 252).
-- `risk.target_vol`: target annual vol (for future portfolio module).
-- `risk.rebalance_freq`: rebalance cadence (e.g., M).
-- `constraints.max_weight`, `constraints.long_only`: risk limits.
+### Reproduce offline
 
-## Data Flow
-1) Download raw prices → `data/raw/multi_asset_prices.csv`.
-2) Clean → `data/processed/prices_clean.csv` (fills, drops sparse days).
-3) Signals/backtests consume processed prices; outputs may be saved to `outputs/` for dashboard consumption (e.g., `ema_optimization_results.csv`, `signal_comparison.csv`).
+From the repository root, with Python 3.11+ and pandas installed (tested on Python 3.12 and pandas 2.2.3), run
 
-## Signals and Backtesting
-- Signals: `src/signals/trend_filter.py` (SMA/EMA, absolute/relative momentum).
-- Backtester: `src/backtest/engine.py`
-  - Shifts signals by one day, supports monthly/weekly/daily rebalance.
-  - Equal-weight sizing; applies transaction costs and tracks turnover.
-  - Outputs portfolio value, returns, positions, turnover; helpers for regimes and trade logs.
+```bash
+python -m unittest tests.test_data.test_loader -v
+```
 
-## Dashboard
-- Entry: `run.py`; factory: `app/__init__.py`.
-- Pages: landing, dashboard, learn, performance, methodology, lab, regimes, variants (templates in `app/templates/`).
-- Data service: `app/services/data_loader.py` loads processed prices, builds final/initial EMA strategies (126d vs 252d), buy-and-hold benchmark, regimes, trade log, and optional optimization outputs from `outputs/`.
-- Caching: Flask-Caching SimpleCache (1h TTL).
+The [regression suite](tests/test_data/test_loader.py) includes the old fill rule as a control. Tests use a disposable output directory and cover truncation, sparse rows, missing assets, CSV round trips and ambiguous date order.
 
-## Testing and QA
-- Data quality: `python src/data/validator.py`.
-- Manual dashboard check: `python run.py` and open `/`, `/performance`, `/methodology`, `/regimes`, `/variants`, `/lab`.
-- Keep failure criteria (walk-forward, costs, turnover) in experiments/backtests when reporting results.
+**Scope.** These counts measure sensitivity to a constructed data error. They say nothing about its historical frequency or effect on returns. The check uses no market data, fitted parameters or held-out observations. Forward filling can still carry stale prices. A carried price alone does not establish that a trade was executable.
 
-## Contribution Notes
-- Prefer branch + PR workflow; commits should mention walk-forward dates, cost scenario, and whether failure criteria are met (per research guideline).
-- Use pathlib relative paths (already applied) and avoid lookahead in signal/backtest code.
+## Research pipeline
+
+| Stage | Implementation | What to inspect |
+| --- | --- | --- |
+| Universe and data | [Universe](config/universe.yaml) · [Download](src/data/downloader.py) · [Validation](src/data/validator.py) | Verify the actual sample dates, tickers returned, listings and missingness. |
+| Cleaning | [Price loader](src/data/loader.py) | Require unique increasing dates. By default retain rows with at least three observed prices before carrying past observations forward. |
+| Signal formation | [Trend filters](src/signals/trend_filter.py) | Inspect moving-average warm-up and missing observations before forming positions. |
+| Execution | [Backtester](src/backtest/engine.py) | Trace lagged signals, rebalance dates, turnover and trading fees. The loader test does not validate execution. |
+| Analysis | [Cost experiment](src/diagnostics/experiment_05_costs.py) · [Dashboard](README_DASHBOARD.md) | Inspect assumptions before interpreting older runs. Regenerate cached prices with the current loader. |
+
+## Working with historical data
+
+The repository excludes raw and processed price files. To regenerate the panel, install the research dependencies and the downloader’s additional import, then check the source and date range before requesting data.
+
+```bash
+python -m pip install -r requirements.txt pandas-datareader
+python src/data/downloader.py
+python src/data/loader.py
+python src/data/validator.py
+```
+
+The loader reads `data/raw/multi_asset_prices.csv` and replaces `data/processed/prices_clean.csv`. Preserve any previous snapshot needed for comparison. The [dashboard guide](README_DASHBOARD.md) covers the separate web environment.
+
+The [research protocol](RESEARCH_PROTOCOL.md) specifies training in 2006–2015, validation in 2016–2019 and a reserved 2020–2024 evaluation window. Record sample access and cost assumptions before comparing strategies. This audit leaves the performance question open.
+
+## Contributions
+
+Use a focused branch and the [PR checklist](.github/pull_request_template.md). Include a reproducible command, evidence, the failure criterion and any walk-forward or cost assumptions. Keep generated data and release artifacts outside Git.

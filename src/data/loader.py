@@ -24,12 +24,12 @@ def preprocess_prices(
     drop_na: bool = True,
 ) -> pd.DataFrame:
     """
-    Basic cleaning: drop days with too many missing, forward-fill small gaps.
+    Filter sparse dates and carry only previously observed prices forward.
 
     Parameters
     ----------
     prices : pd.DataFrame
-        Raw price table, columns=tickers.
+        Raw price table with a strictly increasing, unique date index.
     min_assets : int
         Require at least this many non-NA assets per day.
     drop_na : bool
@@ -38,17 +38,18 @@ def preprocess_prices(
     Returns
     -------
     pd.DataFrame
-        Cleaned price table.
+        Leading gaps stay missing until the first retained quote.
     """
+    if not prices.index.is_monotonic_increasing or not prices.index.is_unique:
+        raise ValueError("Price dates must be increasing and unique")
     df = prices.copy()
 
-    # at least has min_assets with prices，or delete this row
+    # Count raw observations before carrying forward any stale values.
     if drop_na:
         mask = df.notna().sum(axis=1) >= min_assets
         df = df[mask]
 
-    # forward fill first，then back fill ，fill the NA
-    df = df.ffill().bfill()
+    df = df.ffill()
 
     PROC_DIR.mkdir(parents=True, exist_ok=True)
     out_path = PROC_DIR / "prices_clean.csv"
