@@ -8,9 +8,9 @@ Three public functions:
 - apply_beta_hedge_overlay: full backtest loop with beta hedge + drawdown/vol controls
 """
 
-import pandas as pd
+
 import numpy as np
-from typing import Optional
+import pandas as pd
 
 from src.core.settings import BacktestSettings
 
@@ -119,10 +119,10 @@ def apply_beta_hedge_overlay(
     dd_threshold_2: float = -0.20,
     dd_scale_1: float = 0.50,
     dd_scale_2: float = 0.00,
-    vol_target: Optional[float] = None,
+    vol_target: float | None = None,
     vol_lookback: int = 60,
     vol_max_leverage: float = 1.5,
-    settings: Optional[BacktestSettings] = None,
+    settings: BacktestSettings | None = None,
 ) -> pd.DataFrame:
     """
     Run backtest with beta hedge overlay applied on top of drawdown/vol controls.
@@ -138,7 +138,7 @@ def apply_beta_hedge_overlay(
     hedge_ratio : float
         Fraction of portfolio beta to hedge (0 = disabled, 1 = full hedge).
     beta_lookback : int
-        Rolling window for beta estimation.
+        Completed return observations through the previous trading day.
     initial_capital : float
         Starting portfolio value.
     transaction_cost : float
@@ -183,8 +183,9 @@ def apply_beta_hedge_overlay(
     daily_returns = prices.pct_change()
     benchmark_returns = daily_returns[benchmark_col]
 
-    # Pre-compute rolling beta for all assets once
-    all_betas = compute_beta(daily_returns, benchmark_returns, lookback=beta_lookback)
+    # Weights earn the close-to-close return on row t. Its beta is known only
+    # after that interval, so it can first affect the allocation on row t + 1.
+    all_betas = compute_beta(daily_returns, benchmark_returns, lookback=beta_lookback).shift(1)
 
     signals_shifted = signals.shift(1).fillna(0)
 
