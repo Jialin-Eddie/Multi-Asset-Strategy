@@ -33,8 +33,10 @@ def test_market_return_only_matters_after_settlement():
     pd.testing.assert_frame_equal(rally.iloc[:5], selloff.iloc[:5])
     # With only three past returns, the hedge assigns all capital to B.
     assert rally.returns.iloc[4] == pytest.approx(-0.03)
-    assert rally.turnover.iloc[3] == pytest.approx(0)
-    assert rally.turnover.iloc[4] == pytest.approx(1)
+    # From equal 50/50 holdings, A falls to 49 (NAV 99), then after
+    # rebalancing rises to 51 (NAV 101). Switching to B trades both legs.
+    assert rally.turnover.iloc[3] == pytest.approx(1 / 99)
+    assert rally.turnover.iloc[4] == pytest.approx(102 / 101)
     # The now-observed benchmark move matters on the next rebalance.
     assert rally.returns.iloc[5] != pytest.approx(selloff.returns.iloc[5])
 

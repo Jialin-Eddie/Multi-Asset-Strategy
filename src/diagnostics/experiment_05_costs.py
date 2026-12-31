@@ -35,7 +35,11 @@ if not __package__:
 
 from src.backtest.schedule import rebalance_dates_for
 from src.signals.trend_filter import generate_signals
-from src.backtest.engine import calculate_strategy_returns, calculate_performance_metrics
+from src.backtest.engine import (
+    _settled_weights,
+    calculate_strategy_returns,
+    calculate_performance_metrics,
+)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
@@ -182,11 +186,7 @@ def backtest_with_dynamic_costs(
         period_return = (weights.loc[date] * daily_returns.loc[date]).sum()
         portfolio_value.iloc[i] = portfolio_value.iloc[i] * (1 + period_return)
 
-        if not is_rebalance:
-            individual_returns = daily_returns.loc[date]
-            if period_return != -1:
-                prev_weights = prev_weights * (1 + individual_returns) / (1 + period_return)
-                prev_weights = prev_weights.fillna(0)
+        prev_weights = _settled_weights(prev_weights, daily_returns.loc[date], period_return)
 
     return pd.DataFrame({
         'portfolio_value': portfolio_value,
