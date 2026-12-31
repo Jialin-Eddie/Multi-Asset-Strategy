@@ -22,7 +22,7 @@
 - 两级回撤控制 (threshold_1/threshold_2) 而非硬切
 - 波动率缩放有上限 (max_leverage) 和下限 (min_scalar) 防止极端值
 - apply_risk_overlay 内部实现了完整的回测循环 (与 engine.py 结构类似)
-- 月初再平衡 + weight drift + 交易成本
+- 与核心引擎共用交易日历和期末持仓计算。周频与月频取本期首个可见交易行，每个区间结束均更新市值权重。
 
 ## beta_hedge.py 关键函数
 

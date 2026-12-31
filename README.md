@@ -27,6 +27,30 @@ The [regression suite](tests/test_data/test_loader.py) includes the old fill rul
 
 **Scope.** These counts measure sensitivity to a constructed data error. They say nothing about its historical frequency or effect on returns. The check uses no market data, fitted parameters or held-out observations. Forward filling can still carry stale prices. A carried price alone does not establish that a trade was executable.
 
+## What traded, and when?
+
+[See the four missed months on the calendar](https://github.com/Jialin-Eddie/Jialin-Eddie/blob/26137b002371430c761caaf509786304e299c383/PORTFOLIO.md#trade-execution)
+
+| Test | Earlier result → corrected result | Why the result changed |
+| --- | --- | --- |
+| [Weekly trades](tests/test_session_schedule.py) | 0 → 53 | The original rule looked for Sundays. |
+| Monthly trades | 8 → 12 | Four calendar months began on weekends or holidays. |
+| Daily trades | 252 → 252 | Each observed session was already eligible. |
+| [Next daily turnover](tests/test_settled_weights.py) | 0 → 1/11 | In a 50/50 portfolio, one asset gained 20% and the other stayed flat. Restoring equal weights requires trading both legs. |
+| [Fee on a 7% shock day](tests/test_cost_timing.py) | 18.32 bp → 5 bp | In the short sample with a ten-return window, the shock first enters the fee estimate on the following day. Appending 60 volatile days now leaves earlier fee estimates unchanged. |
+
+The calendar test uses 2024 NYSE sessions, flat synthetic prices and distinct daily targets. Two prior sessions put the initial trade outside the count. December 30 opens ISO week 1 of 2025 and counts toward calendar year 2024. These are trade counts per simulation. No historical price series was opened.
+
+The [schedule](src/backtest/schedule.py) takes the first supplied session in each week or month as the effective return date. Use complete, ordered exchange-local dates. A missing row can look like a holiday. A signal from the prior close does not guarantee a fill at that close.
+
+With the project dependencies and pytest installed, run all three checks offline.
+
+```bash
+python -m pytest -q tests/test_session_schedule.py tests/test_settled_weights.py tests/test_cost_timing.py
+```
+
+Recompute older simulations before comparing returns, turnover or fees. The current `positions` field counts lagged signals and can differ from the number of assets held between rebalances.
+
 ## Research pipeline
 
 | Stage | Implementation | What to inspect |
