@@ -41,6 +41,10 @@ def equal_weight_blend(
         raise ValueError("At least one signal required")
 
     dfs = list(signals.values())
+    if len(dfs) == 1:
+        # A single signal needs no grouping, which would drop the index frequency.
+        return dfs[0].copy()
+
     stacked = pd.concat(dfs, keys=signals.keys())
     result = stacked.groupby(level=1).mean()
 
