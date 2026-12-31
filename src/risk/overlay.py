@@ -11,6 +11,8 @@ Applies position-level risk controls on top of any strategy:
 import pandas as pd
 import numpy as np
 
+from src.backtest.schedule import rebalance_dates_for
+
 
 def drawdown_scalar(
     portfolio_value: pd.Series,
@@ -146,14 +148,7 @@ def apply_risk_overlay(
     daily_returns = prices.pct_change()
     signals_shifted = signals.shift(1).fillna(0)
 
-    if rebalance_frequency == 'M':
-        rebalance_dates = pd.date_range(
-            start=prices.index[0], end=prices.index[-1], freq='MS')
-    elif rebalance_frequency == 'W':
-        rebalance_dates = pd.date_range(
-            start=prices.index[0], end=prices.index[-1], freq='W')
-    else:
-        rebalance_dates = prices.index
+    rebalance_dates = rebalance_dates_for(prices.index, rebalance_frequency)
 
     portfolio_value = pd.Series(index=prices.index, dtype=float)
     portfolio_value.iloc[0] = initial_capital

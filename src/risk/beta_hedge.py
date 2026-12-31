@@ -12,6 +12,7 @@ Three public functions:
 import numpy as np
 import pandas as pd
 
+from src.backtest.schedule import rebalance_dates_for
 from src.core.settings import BacktestSettings
 
 
@@ -189,14 +190,7 @@ def apply_beta_hedge_overlay(
 
     signals_shifted = signals.shift(1).fillna(0)
 
-    if runtime.rebalance_frequency == 'M':
-        rebalance_dates = pd.date_range(
-            start=prices.index[0], end=prices.index[-1], freq='MS')
-    elif runtime.rebalance_frequency == 'W':
-        rebalance_dates = pd.date_range(
-            start=prices.index[0], end=prices.index[-1], freq='W')
-    else:
-        rebalance_dates = prices.index
+    rebalance_dates = rebalance_dates_for(prices.index, runtime.rebalance_frequency)
 
     portfolio_value = pd.Series(index=prices.index, dtype=float)
     portfolio_value.iloc[0] = runtime.initial_capital

@@ -13,6 +13,11 @@ import pandas as pd
 import numpy as np
 from typing import Dict, Tuple, Optional
 
+if __package__:
+    from .schedule import rebalance_dates_for
+else:  # python src/backtest/engine.py
+    from schedule import rebalance_dates_for
+
 
 def calculate_strategy_returns(
     prices: pd.DataFrame,
@@ -59,20 +64,7 @@ def calculate_strategy_returns(
     signals_shifted = signals.shift(1).fillna(0)
 
     # Rebalance dates
-    if rebalance_frequency == 'M':
-        rebalance_dates = pd.date_range(
-            start=prices.index[0],
-            end=prices.index[-1],
-            freq='MS'  # Month start
-        )
-    elif rebalance_frequency == 'W':
-        rebalance_dates = pd.date_range(
-            start=prices.index[0],
-            end=prices.index[-1],
-            freq='W'
-        )
-    else:  # Daily
-        rebalance_dates = prices.index
+    rebalance_dates = rebalance_dates_for(prices.index, rebalance_frequency)
 
     # Initialize portfolio
     portfolio_value = pd.Series(index=prices.index, dtype=float)
