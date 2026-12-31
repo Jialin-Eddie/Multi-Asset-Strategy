@@ -1,6 +1,6 @@
 name: "John — Code Review 🔴"
 
-# Triggers on every PR to main
+# Compare the submitted commits even when the target branch moves.
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -14,6 +14,8 @@ jobs:
   john-review:
     name: "John Reviews Your PR"
     runs-on: ubuntu-latest
+    env:
+      PR_RANGE: ${{ github.event.pull_request.base.sha }}...${{ github.event.pull_request.head.sha }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -23,24 +25,24 @@ jobs:
       - name: Get PR diff and file stats
         id: diff
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          LC_ALL: C
         run: |
           # Get the diff
-          git diff origin/main...HEAD > /tmp/pr_diff.txt
+          git diff "$PR_RANGE" > /tmp/pr_diff.txt
 
           # Count new vs modified files
-          NEW_FILES=$(git diff origin/main...HEAD --name-only --diff-filter=A | wc -l)
-          MOD_FILES=$(git diff origin/main...HEAD --name-only --diff-filter=M | wc -l)
-          DEL_FILES=$(git diff origin/main...HEAD --name-only --diff-filter=D | wc -l)
-          TOTAL_ADD=$(git diff origin/main...HEAD --stat | tail -1 | grep -oP '\d+ insertion' | grep -oP '\d+' || echo 0)
-          TOTAL_DEL=$(git diff origin/main...HEAD --stat | tail -1 | grep -oP '\d+ deletion' | grep -oP '\d+' || echo 0)
+          NEW_FILES=$(git diff "$PR_RANGE" --name-only --diff-filter=A | wc -l)
+          MOD_FILES=$(git diff "$PR_RANGE" --name-only --diff-filter=M | wc -l)
+          DEL_FILES=$(git diff "$PR_RANGE" --name-only --diff-filter=D | wc -l)
+          TOTAL_ADD=$(git diff "$PR_RANGE" --stat | tail -1 | grep -oP '\d+ insertion' | grep -oP '\d+' || echo 0)
+          TOTAL_DEL=$(git diff "$PR_RANGE" --stat | tail -1 | grep -oP '\d+ deletion' | grep -oP '\d+' || echo 0)
 
           # List new files specifically (John cares most about these)
-          NEW_FILE_LIST=$(git diff origin/main...HEAD --name-only --diff-filter=A | head -20)
+          NEW_FILE_LIST=$(git diff "$PR_RANGE" --name-only --diff-filter=A | head -20)
 
           # File extension breakdown
-          PY_FILES=$(git diff origin/main...HEAD --name-only | grep '\.py$' | wc -l)
-          MD_FILES=$(git diff origin/main...HEAD --name-only | grep '\.md$' | wc -l)
+          PY_FILES=$(git diff "$PR_RANGE" --name-only | grep '\.py$' | wc -l)
+          MD_FILES=$(git diff "$PR_RANGE" --name-only | grep '\.md$' | wc -l)
 
           echo "new_files=$NEW_FILES" >> $GITHUB_OUTPUT
           echo "mod_files=$MOD_FILES" >> $GITHUB_OUTPUT
@@ -80,19 +82,25 @@ jobs:
           fi
 
           # Check 4: Placeholder pattern detection
-          if git diff origin/main...HEAD | grep -qi "placeholder\|todo\|fixme\|hack\|temporary\|workaround"; then
+          # Scan only newly added words, ignoring deletions and diff headers.
+          git diff "$PR_RANGE" --word-diff=porcelain | awk '
+            /^diff --git / { hunk=0 }
+            /^@@ / { hunk=1 }
+            hunk && /^\+/ { print substr($0, 2) }
+          ' > /tmp/pr_added.txt
+          if < /tmp/pr_added.txt grep -qi "placeholder\|todo\|fixme\|hack\|temporary\|workaround"; then
             WARNINGS="$WARNINGS\n🔴 **Placeholder/TODO/HACK detected in diff.** Ship it done or don't ship it."
             SEVERITY="FAIL"
           fi
 
           # Check 5: New CLAUDE.md files (meta-complexity)
-          NEW_CLAUDE=$(git diff origin/main...HEAD --name-only --diff-filter=A | grep "CLAUDE.md" | wc -l)
+          NEW_CLAUDE=$(git diff "$PR_RANGE" --name-only --diff-filter=A | grep "CLAUDE.md" | wc -l)
           if [ "$NEW_CLAUDE" -gt 0 ]; then
             WARNINGS="$WARNINGS\n⚠️ **$NEW_CLAUDE new CLAUDE.md file(s).** Meta-documentation is meta-complexity. Is this necessary?"
           fi
 
           # Check 6: Config vs code consistency
-          if git diff origin/main...HEAD --name-only | grep -q "universe.yaml"; then
+          if git diff "$PR_RANGE" --name-only | grep -q "universe.yaml"; then
             WARNINGS="$WARNINGS\n📋 **Config changed.** Verify all code references still match the config values."
           fi
 
@@ -108,10 +116,12 @@ jobs:
 
       - name: Call Claude API for Deep Review
         id: claude_review
-        if: env.ANTHROPIC_API_KEY != ''
+        if: vars.ENABLE_CLAUDE_REVIEW == 'true' && github.event.pull_request.head.repo.full_name == github.repository
         env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then exit 0; fi
           # Read John's persona
           PERSONA=$(cat .github/john-persona.md)
 
@@ -122,7 +132,7 @@ jobs:
           # Build the prompt
           PROMPT="You are John, a picky code reviewer. Review this PR.
 
-          PR Title: ${{ github.event.pull_request.title }}
+          PR Title: $PR_TITLE
 
           Stats:
           - New files: ${{ steps.diff.outputs.new_files }}
@@ -159,6 +169,7 @@ jobs:
 
       - name: Post Review Comment
         env:
+          WARNINGS: ${{ steps.checks.outputs.warnings }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           # Build the comment
@@ -181,13 +192,13 @@ jobs:
           | .py files changed | ${{ steps.diff.outputs.py_files }} |
           | .md files changed | ${{ steps.diff.outputs.md_files }} |
 
-          ${{ steps.checks.outputs.warnings }}
+          $WARNINGS
 
           ---
 
           ### Deep Review
 
-          ${CLAUDE_REVIEW:-*Claude API review not available. Set ANTHROPIC_API_KEY secret to enable.*}
+          ${CLAUDE_REVIEW:-*Deep review skipped or unavailable. Requires ENABLE_CLAUDE_REVIEW=true and an API key.*}
 
           ---
           *John — the reviewer who asks \"do we really need this?\"*
