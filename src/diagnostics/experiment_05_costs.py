@@ -84,7 +84,10 @@ def dynamic_cost_model(
     Volatility-adjusted transaction cost model.
 
     In high-vol environments, bid-ask spreads widen and slippage increases.
-    cost_t = base_cost * (1 + vol_multiplier * vol_t / median_vol)
+    The fee for row t uses the most recent rolling volatility through t-1
+    divided by the expanding median of rolling estimates through t-1.
+    Only the portion of this ratio above one increases the fee. During
+    warm-up or when the median is zero, charge the base rate.
 
     Parameters
     ----------
@@ -102,16 +105,14 @@ def dynamic_cost_model(
     pd.Series
         Time-varying cost per unit turnover.
     """
-    # Use equal-weight portfolio returns for vol estimate
-    returns = prices.pct_change().mean(axis=1)
+    if not prices.index.is_monotonic_increasing or not prices.index.is_unique:
+        raise ValueError("Cost model dates must be increasing and unique")
+    # Carry forward observed quotes only, as in the original return convention.
+    returns = prices.ffill().pct_change(fill_method=None).mean(axis=1)
     rolling_vol = returns.rolling(vol_lookback, min_periods=10).std() * np.sqrt(252)
-    median_vol = rolling_vol.median()
-
-    # Avoid division by zero
-    if median_vol == 0 or pd.isna(median_vol):
-        return pd.Series(base_cost, index=prices.index)
-
-    vol_ratio = rolling_vol / median_vol
+    known_vol = rolling_vol.shift(1)
+    median_vol = known_vol.expanding().median()
+    vol_ratio = known_vol / median_vol.where(median_vol > 0)
     dynamic_cost = base_cost * (1 + vol_multiplier * (vol_ratio - 1).clip(lower=0))
     dynamic_cost = dynamic_cost.fillna(base_cost)
 
