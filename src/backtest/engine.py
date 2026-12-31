@@ -120,12 +120,7 @@ def calculate_strategy_returns(
         period_return = (weights.loc[date] * daily_returns.loc[date]).sum()
         portfolio_value.iloc[i] = portfolio_value.iloc[i] * (1 + period_return)
 
-        # Update drifted weights for next iteration
-        if not is_rebalance:
-            # Weights drift: w_new = w_old * (1 + r) / (1 + r_portfolio)
-            individual_returns = daily_returns.loc[date]
-            prev_weights = prev_weights * (1 + individual_returns) / (1 + period_return)
-            prev_weights = prev_weights.fillna(0)
+        prev_weights = _settled_weights(prev_weights, daily_returns.loc[date], period_return)
 
     # Calculate portfolio returns
     portfolio_returns = portfolio_value.pct_change().fillna(0)
@@ -142,6 +137,19 @@ def calculate_strategy_returns(
     })
 
     return results
+
+
+def _settled_weights(
+    weights: pd.Series, asset_returns: pd.Series, portfolio_return: float
+) -> pd.Series:
+    """Mark holdings to market after every interval, including rebalance days.
+
+    The fee was charged before allocation, so its common scale cancels out.
+    Leave any cash balance implicit instead of normalizing invested assets.
+    """
+    if portfolio_return == -1:
+        return pd.Series(0.0, index=weights.index)
+    return (weights * (1 + asset_returns) / (1 + portfolio_return)).fillna(0)
 
 
 def calculate_performance_metrics(returns: pd.Series) -> Dict[str, float]:

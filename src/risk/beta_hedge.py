@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 
 from src.backtest.schedule import rebalance_dates_for
+from src.backtest.engine import _settled_weights
 from src.core.settings import BacktestSettings
 
 
@@ -260,11 +261,7 @@ def apply_beta_hedge_overlay(
         portfolio_value.iloc[i] = portfolio_value.iloc[i] * (1 + period_return)
         portfolio_returns.iloc[i] = period_return
 
-        if not is_rebalance:
-            individual_returns = daily_returns.loc[date]
-            if period_return != -1:
-                prev_weights = prev_weights * (1 + individual_returns) / (1 + period_return)
-                prev_weights = prev_weights.fillna(0)
+        prev_weights = _settled_weights(prev_weights, daily_returns.loc[date], period_return)
 
     positions = signals_shifted.sum(axis=1)
 
