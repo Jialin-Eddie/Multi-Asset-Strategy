@@ -30,12 +30,14 @@ from typing import Dict, List, Tuple
 import json
 import sys
 
-# Add project root to path
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(PROJECT_ROOT))
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from src.backtest.schedule import rebalance_dates_for
 from src.signals.trend_filter import generate_signals
 from src.backtest.engine import calculate_strategy_returns, calculate_performance_metrics
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 # ============================================================================
 # FAILURE CRITERIA (defined before experiment)
@@ -144,14 +146,7 @@ def backtest_with_dynamic_costs(
     signals_shifted = signals.shift(1).fillna(0)
     dynamic_costs = dynamic_cost_model(prices, base_cost, vol_multiplier=vol_multiplier)
 
-    if rebalance_frequency == 'M':
-        rebalance_dates = pd.date_range(
-            start=prices.index[0], end=prices.index[-1], freq='MS')
-    elif rebalance_frequency == 'W':
-        rebalance_dates = pd.date_range(
-            start=prices.index[0], end=prices.index[-1], freq='W')
-    else:
-        rebalance_dates = prices.index
+    rebalance_dates = rebalance_dates_for(prices.index, rebalance_frequency)
 
     portfolio_value = pd.Series(index=prices.index, dtype=float)
     portfolio_value.iloc[0] = 100.0
